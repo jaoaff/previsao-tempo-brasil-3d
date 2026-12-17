@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Previsão do tempo — Mapa 3D do Brasil</title>
+
+  <!-- Fonte séria (serifada editorial) para o título principal + fonte limpa para interface -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- MapLibre GL JS (WebGL 3D com projeção globo estilo Google Earth) -->
+  <link
+    href="https://unpkg.com/maplibre-gl@5.2.0/dist/maplibre-gl.css"
+    rel="stylesheet"
+  />
+
+  <!-- Estilos da aplicação -->
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/animations.css" />
+</head>
+<body>
+  <!-- Contêiner principal do Mapa 3D em tela cheia -->
+  <main class="app-stage">
+    <div id="map" aria-label="Mapa 3D interativo do Brasil"></div>
+
+    <!-- Canvas transparente sincronizado com o mapa 3D para animações climáticas (acima do pin) -->
+    <canvas id="weather-canvas" aria-hidden="true"></canvas>
+
+    <!-- Legenda discreta da condição climática ativa sobre o mapa 3D -->
+    <div id="map-weather-badge" class="map-weather-badge hidden" role="status" aria-live="polite">
+      <span class="badge-dot"></span>
+      <span id="map-weather-badge-text"></span>
+    </div>
+
+    <!-- Dica rápida de controles 3D no canto inferior esquerdo -->
+    <div class="map-controls-hint" aria-label="Instruções de navegação no mapa">
+      <span><strong>Arrastar:</strong> mover</span>
+      <span><strong>Botão direito / Ctrl + arrastar:</strong> girar e inclinar</span>
+      <span><strong>Scroll:</strong> zoom</span>
+      <button id="btn-reset-view" class="btn-reset-view" type="button" title="Voltar para a visão geral do Brasil">
+        Centralizar Brasil
+      </button>
+    </div>
+
+    <!-- Título no topo da página: fonte séria, cor branca, sem fundo -->
+    <header class="top-header">
+      <h1 class="app-title">Previsão do tempo</h1>
+    </header>
+
+    <!-- Coluna lateral direita: informações de coordenadas/dia + menu flutuante + painel extensível -->
+    <aside class="right-column" aria-label="Consulta e resultados da previsão do tempo">
+      <!-- Canto superior direito, logo acima do menu flutuante -->
+      <section class="location-meta-bar" aria-live="polite">
+        <div class="meta-primary">
+          <span id="meta-location" class="meta-location">Brasil — Selecione um estado e cidade</span>
+          <span id="meta-day" class="meta-day">Hoje</span>
+        </div>
+        <div class="meta-coords">
+          <span>Lat: <strong id="meta-lat">--</strong></span>
+          <span class="meta-sep">•</span>
+          <span>Lon: <strong id="meta-lon">--</strong></span>
+        </div>
+      </section>
+
+      <!-- Caixa flutuante semitransparente (efeito vidro) -->
+      <section class="glass-card search-box" aria-label="Escolha a localização">
+        <h2 class="search-title">Escolha a localização</h2>
+
+        <form id="location-form" class="search-form" novalidate>
+          <div class="select-row">
+            <div class="field-group">
+              <label for="select-state">Estado</label>
+              <select id="select-state" name="state" required disabled>
+                <option value="">Carregando estados...</option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label for="select-city">Cidade</label>
+              <select id="select-city" name="city" required disabled>
+                <option value="">Selecione o estado</option>
+              </select>
+            </div>
+          </div>
+
+          <button id="btn-consultar" type="submit" class="btn-primary" disabled>
+            <span class="btn-text">Consultar</span>
+            <span class="btn-spinner hidden" aria-hidden="true"></span>
+          </button>
+        </form>
+
+        <!-- Mensagem amigável de erro ou aviso -->
+        <div id="feedback-banner" class="feedback-banner hidden" role="alert"></div>
+      </section>
+
+      <!-- Painel de resultados (abre abaixo do menu e se estende até o fim da página) -->
+      <section
+        id="results-panel"
+        class="glass-card results-panel hidden"
+        aria-label="Resultados da previsão do tempo"
+      >
+        <!-- Overlay de carregamento durante consultas -->
+        <div id="results-loading" class="results-loading hidden" role="status" aria-live="polite">
+          <div class="loader-ring"></div>
+          <p id="loading-message">Consultando previsão do tempo...</p>
+        </div>
+
+        <!-- Conteúdo rolável do painel -->
+        <div id="results-content" class="results-content">
+          <!-- Cabeçalho do painel com botão de fechar -->
+          <div class="results-header">
+            <div>
+              <p id="result-day-label" class="result-day-label">Hoje</p>
+              <h3 id="result-place-title" class="result-place-title">--</h3>
+            </div>
+            <button id="btn-close-panel" class="btn-icon-close" type="button" title="Fechar painel" aria-label="Fechar painel">
+              &times;
+            </button>
+          </div>
+
+          <!-- Previsão atual / dia selecionado em destaque -->
+          <div class="current-hero">
+            <div class="hero-temp-block">
+              <div id="hero-weather-icon" class="hero-weather-icon" aria-hidden="true"></div>
+              <div>
+                <div class="hero-temp">
+                  <span id="result-temp">--</span><span class="temp-unit">°C</span>
+                </div>
+                <p id="result-condition" class="hero-condition">--</p>
+              </div>
+            </div>
+
+            <div class="hero-coords">
+              <span><strong>Lat:</strong> <span id="result-lat">--</span></span>
+              <span><strong>Lon:</strong> <span id="result-lon">--</span></span>
+            </div>
+          </div>
+
+          <!-- Alerta visual de estiagem, sol, nublado ou chuva -->
+          <div id="climate-status-pill" class="climate-status-pill hidden"></div>
+
+          <!-- Detalhes gerais com ícones animados -->
+          <div class="details-grid">
+            <article class="detail-card">
+              <div class="detail-icon" aria-hidden="true">
+                <!-- Ícone animado: Umidade -->
+                <svg class="anim-icon icon-humidity" viewBox="0 0 48 48" fill="none">
+                  <path class="drop-main" d="M24 6C24 6 11 20.5 11 30C11 37.18 16.82 43 24 43C31.18 43 37 37.18 37 30C37 20.5 24 6 24 6Z" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/>
+                  <path class="drop-shine" d="M18 31C18 34.3 20.7 37 24 37" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="detail-info">
+                <span class="detail-label">Umidade</span>
+                <strong id="detail-humidity" class="detail-value">--%</strong>
+              </div>
+            </article>
+
+            <article class="detail-card">
+              <div class="detail-icon" aria-hidden="true">
+                <!-- Ícone animado: Sensação térmica -->
+                <svg class="anim-icon icon-feels" viewBox="0 0 48 48" fill="none">
+                  <path d="M28 27.6V11C28 8.79 26.21 7 24 7C21.79 7 20 8.79 20 11V27.6C17.6 29.05 16 31.68 16 34.7C16 39.28 19.58 43 24 43C28.42 43 32 39.28 32 34.7C32 31.68 30.4 29.05 28 27.6Z" stroke="currentColor" stroke-width="2.5"/>
+                  <circle class="thermo-bulb" cx="24" cy="34.7" r="4.3" fill="currentColor"/>
+                  <line class="thermo-mercury" x1="24" y1="32" x2="24" y2="16" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="detail-info">
+                <span class="detail-label">Sensação térmica</span>
+                <strong id="detail-feels" class="detail-value">--°C</strong>
+              </div>
+            </article>
+
+            <article class="detail-card">
+              <div class="detail-icon" aria-hidden="true">
+                <!-- Ícone animado: Chuva (mm) -->
+                <svg class="anim-icon icon-rain" viewBox="0 0 48 48" fill="none">
+                  <path d="M14 27H35C38.87 27 42 23.87 42 20C42 16.41 39.3 13.45 35.82 13.05C34.55 8.97 30.74 6 26.25 6C20.9 6 16.53 10.17 16.26 15.45C12.71 16.12 10 19.24 10 23C10 25.21 11.79 27 14 27Z" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>
+                  <line class="rain-drop rd-1" x1="17" y1="31" x2="14" y2="40" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                  <line class="rain-drop rd-2" x1="25" y1="31" x2="22" y2="41" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                  <line class="rain-drop rd-3" x1="33" y1="31" x2="30" y2="40" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="detail-info">
+                <span class="detail-label">Chuva</span>
+                <strong id="detail-rain" class="detail-value">-- mm</strong>
+              </div>
+            </article>
+
+            <article class="detail-card">
+              <div class="detail-icon" aria-hidden="true">
+                <!-- Ícone animado: Velocidade do vento -->
+                <svg class="anim-icon icon-wind" viewBox="0 0 48 48" fill="none">
+                  <path class="wind-line wl-1" d="M8 18H31C34.31 18 37 15.31 37 12C37 8.69 34.31 6 31 6C28.35 6 26.1 7.72 25.3 10.1" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                  <path class="wind-line wl-2" d="M6 25H36C39.31 25 42 27.69 42 31C42 34.31 39.31 37 36 37C33.35 37 31.1 35.28 30.3 32.9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                  <path class="wind-line wl-3" d="M11 32H24" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="detail-info">
+                <span class="detail-label">Vento</span>
+                <strong id="detail-wind" class="detail-value">-- km/h</strong>
+              </div>
+            </article>
+          </div>
+
+          <!-- Seção rolável: Previsão para os próximos 7 dias -->
+          <div class="forecast-section">
+            <div class="forecast-header">
+              <h4>Próximos 7 dias</h4>
+              <span class="forecast-hint">Clique em um dia para atualizar o painel e as animações do mapa</span>
+            </div>
+            <div id="forecast-list" class="forecast-list" role="list"></div>
+          </div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- Biblioteca MapLibre GL JS -->
+  <script src="https://unpkg.com/maplibre-gl@5.2.0/dist/maplibre-gl.js"></script>
+
+  <!-- Módulos da aplicação (ordem de dependência, prontos para execução direta no navegador) -->
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/weatherEffects.js"></script>
+  <script src="js/map3d.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
